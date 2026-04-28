@@ -1,0 +1,84 @@
+============================= test session starts =============================
+platform win32 -- Python 3.11.6, pytest-8.2.0, pluggy-1.6.0
+rootdir: C:\Users\HP\Desktop\Solution2026\backend
+plugins: anyio-4.13.0
+collected 9 items
+
+tests\test_assignments.py ..                                             [ 22%]
+tests\test_auth.py ...                                                   [ 55%]
+tests\test_matching.py ..                                                [ 77%]
+tests\test_tasks.py F.                                                   [100%]
+
+================================== FAILURES ===================================
+________________________ test_create_task_unauthorized ________________________
+tests\test_tasks.py:37: in test_create_task_unauthorized
+    assert response.status_code in [401, 403]
+E   assert 422 in [401, 403]
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+============================== warnings summary ===============================
+config.py:4
+  C:\Users\HP\Desktop\Solution2026\backend\config.py:4: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class Settings(BaseSettings):
+
+database.py:11
+  C:\Users\HP\Desktop\Solution2026\backend\database.py:11: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+schemas\user.py:40
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\user.py:40: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class UserOut(BaseModel):
+
+schemas\misc.py:10
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\misc.py:10: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class SkillOut(BaseModel):
+
+schemas\misc.py:19
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\misc.py:19: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class NotificationOut(BaseModel):
+
+schemas\misc.py:41
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\misc.py:41: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class ResourceHistoryOut(BaseModel):
+
+schemas\misc.py:54
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\misc.py:54: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class PredictionOut(BaseModel):
+
+schemas\task.py:51
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\task.py:51: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class TaskOut(BaseModel):
+
+schemas\assignment.py:30
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\assignment.py:30: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class AssignmentOut(BaseModel):
+
+schemas\crisis.py:31
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\crisis.py:31: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class CrisisOut(BaseModel):
+
+schemas\survey.py:17
+  C:\Users\HP\Desktop\Solution2026\backend\schemas\survey.py:17: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class SurveyOut(BaseModel):
+
+main.py:25
+  C:\Users\HP\Desktop\Solution2026\backend\main.py:25: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+venv\Lib\site-packages\fastapi\applications.py:4598
+  C:\Users\HP\Desktop\Solution2026\backend\venv\Lib\site-packages\fastapi\applications.py:4598: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_tasks.py::test_create_task_unauthorized - assert 422 in [40...
+================== 1 failed, 8 passed, 13 warnings in 13.18s ==================

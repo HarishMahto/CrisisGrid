@@ -1,0 +1,56 @@
+# Smart Resource Allocation Platform - Task Breakdown
+
+## Phase 1: Planning & Architecture
+- [x] Define project structure and tech stack
+- [/] Write implementation plan
+- [ ] User review & approval
+
+## Phase 2: Project Scaffolding
+- [x] Initialize React + Vite + MUI frontend (`frontend/`)
+- [/] Initialize FastAPI backend (`backend/`)
+- [/] Set up Python AI/ML module (`ai/`)
+- [ ] Configure SQLite database models
+- [ ] Configure Firebase (Auth + Firestore + FCM)
+
+## Phase 3: Backend (FastAPI)
+- [ ] Project configuration (settings, CORS, Firebase admin)
+- [ ] SQLite models (SQLAlchemy)
+- [ ] Auth middleware (Firebase JWT verification)
+- [ ] User Service (CRUD, roles: volunteer/NGO/admin)
+- [ ] Task Service (create, assign, lifecycle management)
+- [ ] Skill Matching Service (rule-based + AI scoring)
+- [ ] Crisis Detection Service (news/social APIs)
+- [ ] Notification Service (FCM integration)
+- [ ] OCR Service (Google Vision API)
+- [ ] Prediction Service (Prophet model)
+- [ ] Analytics endpoints (dashboard stats)
+
+## Phase 4: AI/ML Models (Python)
+- [ ] Volunteer Matching Engine (cosine similarity / skill scoring)
+- [ ] Crisis NLP Detection (keyword/clustering)
+- [ ] OCR + Survey Clustering (KMeans)
+- [ ] Predictive Resource Allocation (Prophet/ARIMA)
+- [ ] Crisis Heatmap data generation
+
+## Phase 5: Frontend (React + Vite + MUI)
+- [ ] App setup (routing, theme, Firebase config)
+- [ ] Authentication pages (Login, Register, role selection)
+- [ ] Volunteer Dashboard (tasks, impact summary)
+- [ ] NGO Dashboard (active tasks, volunteer stats)
+- [ ] Admin Panel (user management, analytics)
+- [ ] Crisis Map UI (Google Maps integration)
+- [ ] Micro-task Marketplace (swipe-to-accept UI)
+- [ ] Community Needs Upload (OCR survey page)
+- [ ] Notification UI (realtime badges + FCM)
+- [ ] Predictive Analytics Dashboard
+
+## Phase 6: Integration & Configuration
+- [ ] Wire frontend → FastAPI services
+- [ ] Wire FastAPI → Firebase Firestore
+- [ ] Wire AI models → FastAPI endpoints
+- [ ] env files (.env) for all services
+
+## Phase 7: Verification
+- [ ] Backend API tests (pytest)
+- [ ] Frontend smoke test in browser
+- [ ] AI model output validation

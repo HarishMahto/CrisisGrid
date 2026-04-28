@@ -1,0 +1,666 @@
+# Smart Resource Allocation Platform — Implementation Plan (v2)
+
+## Goal
+Build a full-stack AI-powered platform coordinating disaster-response volunteers and NGO resource allocation. Features: crisis mapping, skill-based volunteer matching, predictive resource allocation, community needs intelligence (OCR+AI), micro-task marketplace, and real-time notifications.
+
+---
+
+## User Review Required
+
+> [!IMPORTANT]
+> Supply these credentials in `.env` files before running:
+> - `VITE_GOOGLE_MAPS_API_KEY` — Google Maps JS API (frontend)
+> - `GOOGLE_CLOUD_PROJECT` + `GOOGLE_APPLICATION_CREDENTIALS` (path to service-account JSON) — Vision OCR, FCM (backend)
+> - Firebase web config object — frontend (`src/firebase.js`)
+> - Firebase service account JSON — backend (`firebase-service-account.json`)
+> - `NEWS_API_KEY` — optional, for real-time crisis detection feeds
+
+> [!WARNING]
+> **Dual database strategy:**
+> - **SQLite (via SQLAlchemy)** — relational data (users, tasks, skills, assignments, resources, predictions)
+> - **Firestore** — real-time sync (live task status, volunteer locations, crisis events, notifications)
+> Both must stay in sync via backend service layer. SQLite is source of truth for relational queries; Firestore handles push/real-time.
+
+---
+
+## Complete Feature Coverage Checklist
+
+| # | Feature | Status |
+|---|---------|--------|
+| 1 | AI Crisis Response Volunteer Network | ✅ Planned |
+| 2 | Community Needs Intelligence (OCR + clustering) | ✅ Planned |
+| 3 | Skill-Based Volunteer Matching | ✅ Planned |
+| 4 | Predictive Resource Allocation (Prophet) | ✅ Planned |
+| 5 | Volunteer Micro-Task Marketplace | ✅ Planned |
+| 6 | Notification System (FCM) | ✅ Planned |
+| 7 | User & Role Management (Volunteer/NGO/Admin) | ✅ Planned |
+| 8 | Task Lifecycle (Created→Assigned→In Progress→Completed) | ✅ Planned |
+| 9 | Real-Time Crisis Mapping (Google Maps Heatmap) | ✅ Planned |
+| 10 | Skill Verification System | ✅ Planned |
+| 11 | Analytics Dashboards (NGO + Volunteer) | ✅ Planned |
+| 12 | Swipe-to-Accept Task UI | ✅ Planned |
+
+---
+
+## Proposed Changes
+
+### 📁 Root Structure
+```
+Solution2026/
+├── frontend/               ← React + Vite + MUI
+├── backend/                ← FastAPI + SQLite + Firebase Admin
+└── ai/                     ← Python AI/ML scripts (called by backend)
+```
+
+---
+
+## 🗄️ Database Schema (SQLite — SQLAlchemy Models)
+
+### Table: `users`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | auto-increment |
+| `firebase_uid` | VARCHAR(128) UNIQUE NOT NULL | Firebase Auth UID |
+| `email` | VARCHAR(255) UNIQUE NOT NULL | |
+| `full_name` | VARCHAR(255) NOT NULL | |
+| `role` | ENUM('volunteer','ngo','admin') NOT NULL | |
+| `phone` | VARCHAR(20) | |
+| `profile_photo_url` | TEXT | Firebase Storage URL |
+| `bio` | TEXT | |
+| `latitude` | FLOAT | current location |
+| `longitude` | FLOAT | current location |
+| `city` | VARCHAR(100) | |
+| `country` | VARCHAR(100) | |
+| `is_available` | BOOLEAN DEFAULT true | volunteer availability |
+| `is_verified` | BOOLEAN DEFAULT false | skill verification status |
+| `rating` | FLOAT DEFAULT 0.0 | avg task rating |
+| `total_tasks_completed` | INTEGER DEFAULT 0 | impact metric |
+| `fcm_token` | TEXT | Firebase Cloud Messaging token |
+| `created_at` | DATETIME | |
+| `updated_at` | DATETIME | |
+
+### Table: `skills`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `name` | VARCHAR(100) UNIQUE NOT NULL | e.g. "medical", "teaching" |
+| `category` | VARCHAR(100) | e.g. "healthcare", "education" |
+| `description` | TEXT | |
+
+### Table: `user_skills` (join table)
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `user_id` | INTEGER FK → users.id | |
+| `skill_id` | INTEGER FK → skills.id | |
+| `proficiency_level` | ENUM('beginner','intermediate','expert') | |
+| `years_experience` | INTEGER | |
+| `is_verified` | BOOLEAN DEFAULT false | admin-verified |
+| `certificate_url` | TEXT | Firebase Storage URL |
+| `verified_by` | INTEGER FK → users.id | admin who verified |
+| `verified_at` | DATETIME | |
+
+### Table: `tasks`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `title` | VARCHAR(255) NOT NULL | |
+| `description` | TEXT NOT NULL | |
+| `ngo_id` | INTEGER FK → users.id | NGO who created |
+| `required_skill_id` | INTEGER FK → skills.id | primary skill required |
+| `additional_skills` | TEXT | JSON array of skill names |
+| `priority` | ENUM('low','medium','high','emergency') NOT NULL | |
+| `status` | ENUM('created','assigned','in_progress','completed','cancelled') DEFAULT 'created' | |
+| `task_type` | ENUM('standard','micro') NOT NULL | micro = marketplace |
+| `duration_minutes` | INTEGER | for micro-tasks (15/30/60) |
+| `assigned_volunteer_id` | INTEGER FK → users.id NULLABLE | |
+| `latitude` | FLOAT | task location |
+| `longitude` | FLOAT | task location |
+| `location_name` | VARCHAR(255) | human-readable address |
+| `max_volunteers` | INTEGER DEFAULT 1 | for group tasks |
+| `start_time` | DATETIME NULLABLE | scheduled start |
+| `deadline` | DATETIME NULLABLE | |
+| `completed_at` | DATETIME NULLABLE | |
+| `ai_match_score` | FLOAT | best AI match score |
+| `impact_points` | INTEGER DEFAULT 10 | volunteer reward points |
+| `created_at` | DATETIME | |
+| `updated_at` | DATETIME | |
+
+### Table: `assignments`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `task_id` | INTEGER FK → tasks.id | |
+| `volunteer_id` | INTEGER FK → users.id | |
+| `assigned_by` | INTEGER FK → users.id | NGO or auto-AI |
+| `assignment_type` | ENUM('manual','ai_suggested','self_assigned') | |
+| `skill_match_score` | FLOAT | AI-computed |
+| `distance_km` | FLOAT | volunteer-to-task distance |
+| `status` | ENUM('pending','accepted','rejected','completed','cancelled') DEFAULT 'pending' | |
+| `volunteer_rating` | INTEGER NULLABLE | 1-5 stars, by NGO after completion |
+| `ngo_feedback` | TEXT NULLABLE | |
+| `volunteer_notes` | TEXT NULLABLE | |
+| `assigned_at` | DATETIME | |
+| `accepted_at` | DATETIME NULLABLE | |
+| `completed_at` | DATETIME NULLABLE | |
+
+### Table: `crisis_events`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `title` | VARCHAR(255) NOT NULL | |
+| `description` | TEXT | |
+| `crisis_type` | ENUM('flood','earthquake','fire','shortage','health','other') | |
+| `severity` | ENUM('low','medium','high','critical') | |
+| `latitude` | FLOAT NOT NULL | |
+| `longitude` | FLOAT NOT NULL | |
+| `radius_km` | FLOAT | affected area radius |
+| `source` | VARCHAR(100) | 'news_api', 'social', 'manual' |
+| `source_url` | TEXT | |
+| `is_active` | BOOLEAN DEFAULT true | |
+| `detected_at` | DATETIME | |
+| `resolved_at` | DATETIME NULLABLE | |
+| `created_by` | INTEGER FK → users.id NULLABLE | NULL if AI-detected |
+
+### Table: `surveys`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `ngo_id` | INTEGER FK → users.id | |
+| `title` | VARCHAR(255) | |
+| `image_url` | TEXT | Firebase Storage URL |
+| `ocr_raw_text` | TEXT | extracted text |
+| `clusters` | TEXT | JSON: {water:%, healthcare:%, education:%, food:%, employment:%} |
+| `location` | VARCHAR(255) | area this survey covers |
+| `status` | ENUM('pending','processing','completed','failed') DEFAULT 'pending' | |
+| `uploaded_at` | DATETIME | |
+| `processed_at` | DATETIME NULLABLE | |
+
+### Table: `resource_history`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `resource_type` | ENUM('food','water','medicine','volunteers','shelter') | |
+| `quantity` | FLOAT | |
+| `unit` | VARCHAR(50) | e.g. "kg", "liters", "persons" |
+| `region` | VARCHAR(255) | |
+| `recorded_date` | DATE NOT NULL | |
+| `source` | VARCHAR(100) | NGO who recorded |
+| `ngo_id` | INTEGER FK → users.id NULLABLE | |
+
+### Table: `predictions`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `resource_type` | VARCHAR(100) | |
+| `region` | VARCHAR(255) | |
+| `forecast_date` | DATE | |
+| `predicted_value` | FLOAT | |
+| `confidence_lower` | FLOAT | Prophet yhat_lower |
+| `confidence_upper` | FLOAT | Prophet yhat_upper |
+| `generated_at` | DATETIME | |
+
+### Table: `notifications`
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `user_id` | INTEGER FK → users.id | recipient |
+| `title` | VARCHAR(255) NOT NULL | |
+| `body` | TEXT NOT NULL | |
+| `type` | ENUM('task_assigned','task_update','crisis_alert','system','match_suggestion') | |
+| `related_id` | INTEGER NULLABLE | task_id or crisis_id |
+| `is_read` | BOOLEAN DEFAULT false | |
+| `sent_via_fcm` | BOOLEAN DEFAULT false | |
+| `created_at` | DATETIME | |
+
+---
+
+## Firestore Collections (Real-Time Layer)
+
+| Collection | Fields | Purpose |
+|------------|--------|---------|
+| `volunteerLocations` | `uid`, `lat`, `lng`, `updatedAt`, `isAvailable` | live map positions |
+| `taskUpdates` | `taskId`, `status`, `updatedAt`, `updatedBy` | push status changes |
+| `crisisEvents` | `id`, `type`, `severity`, `lat`, `lng`, `title`, `isActive` | real-time crisis feed |
+| `notifications` | `userId`, `title`, `body`, `type`, `isRead`, `createdAt` | in-app notification feed |
+| `microTaskQueue` | `taskId`, `status`, `addedAt` | live queue for marketplace |
+| `users` | `uid`, `role`, `fcmToken`, `displayName` | auth role lookup |
+
+---
+
+## 🖥️ Frontend Pages & CRUD Operations
+
+### `LoginPage.jsx` — `/login`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| Login (email/pass) | `authService.login()` | Firebase Auth (client-side) |
+| Google Login | `authService.googleLogin()` | Firebase Auth (client-side) |
+| Get user profile | `authService.getMe()` | `GET /auth/me` |
+
+### `RegisterPage.jsx` — `/register`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| Register user | `authService.register()` | Firebase Auth → `POST /auth/register` |
+| Select role | included in register payload | `POST /auth/register` |
+
+### `ProfilePage.jsx` — `/profile`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| View profile | `volunteerService.getProfile()` | `GET /users/me` |
+| Update profile | `volunteerService.updateProfile()` | `PUT /users/me` |
+| Upload photo | `storageService.uploadPhoto()` | Firebase Storage → `PUT /users/me` |
+| Add skills | `volunteerService.addSkill()` | `POST /users/me/skills` |
+| Remove skill | `volunteerService.removeSkill()` | `DELETE /users/me/skills/{skill_id}` |
+| Upload skill cert | `volunteerService.uploadCertificate()` | Firebase Storage → `POST /users/me/skills/{id}/certificate` |
+| Update location | `volunteerService.updateLocation()` | `PUT /users/me/location` + Firestore |
+| Update availability | `volunteerService.setAvailability()` | `PUT /users/me/availability` |
+
+### `VolunteerDashboard.jsx` — `/volunteer`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| My assigned tasks | `taskService.getMyTasks()` | `GET /tasks?assigned_to=me` |
+| My completed tasks | `taskService.getCompletedTasks()` | `GET /tasks?status=completed&volunteer=me` |
+| Impact summary | `volunteerService.getImpactStats()` | `GET /users/me/stats` |
+| Accept task | `taskService.acceptTask()` | `PUT /assignments/{id}/accept` |
+| Start task | `taskService.startTask()` | `PUT /tasks/{id}/status` (→ in_progress) |
+| Complete task | `taskService.completeTask()` | `PUT /tasks/{id}/status` (→ completed) |
+| Notifications list | `notificationService.getNotifications()` | `GET /notifications` |
+| Mark notification read | `notificationService.markRead()` | `PUT /notifications/{id}/read` |
+
+### `NGODashboard.jsx` — `/ngo`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| List my tasks | `taskService.getNGOTasks()` | `GET /tasks?ngo_id=me` |
+| Create task | `taskService.createTask()` | `POST /tasks` |
+| Update task | `taskService.updateTask()` | `PUT /tasks/{id}` |
+| Cancel task | `taskService.cancelTask()` | `PUT /tasks/{id}/status` (→ cancelled) |
+| Delete task | `taskService.deleteTask()` | `DELETE /tasks/{id}` |
+| Get suggested volunteers | `volunteerService.getSuggestions()` | `POST /matching/suggest` |
+| Assign volunteer | `taskService.assignVolunteer()` | `POST /assignments` |
+| Rate volunteer | `taskService.rateVolunteer()` | `PUT /assignments/{id}/rate` |
+| NGO analytics | `analyticsService.getNGOStats()` | `GET /analytics/ngo` |
+| My volunteers list | `volunteerService.getMyVolunteers()` | `GET /users?role=volunteer&tasks=mine` |
+
+### `AdminPanel.jsx` — `/admin`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| List all users | `adminService.getUsers()` | `GET /admin/users` |
+| Update user role | `adminService.updateRole()` | `PUT /admin/users/{id}/role` |
+| Deactivate user | `adminService.deactivateUser()` | `PUT /admin/users/{id}/deactivate` |
+| Delete user | `adminService.deleteUser()` | `DELETE /admin/users/{id}` |
+| Verify skill | `adminService.verifySkill()` | `PUT /admin/skills/{user_skill_id}/verify` |
+| All tasks (overview) | `taskService.getAllTasks()` | `GET /admin/tasks` |
+| Platform-wide stats | `analyticsService.getAdminStats()` | `GET /analytics/admin` |
+| Manage skills list | `adminService.getSkills()` | `GET /skills` |
+| Add skill to registry | `adminService.createSkill()` | `POST /skills` |
+| Delete skill | `adminService.deleteSkill()` | `DELETE /skills/{id}` |
+
+### `CrisisMapPage.jsx` — `/map`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| Load crisis events | `crisisService.getEvents()` | `GET /crisis/events` |
+| Get heatmap data | `crisisService.getHeatmap()` | `GET /crisis/heatmap` |
+| Report manual crisis | `crisisService.reportCrisis()` | `POST /crisis/events` |
+| Resolve crisis | `crisisService.resolveCrisis()` | `PUT /crisis/events/{id}/resolve` |
+| Volunteer locations | Firestore `volunteerLocations` | realtime listener |
+| Fetch nearby tasks | `taskService.getNearbyTasks()` | `GET /tasks?lat=&lng=&radius=` |
+| Trigger AI detection | `crisisService.detectFromNews()` | `POST /crisis/detect` |
+
+### `MicroTaskMarketplace.jsx` — `/tasks`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| Browse micro-tasks | `taskService.getMicroTasks()` | `GET /tasks?type=micro&status=created` |
+| Filter by skill/duration | `taskService.filterTasks()` | `GET /tasks?type=micro&skill=&duration=` |
+| Filter by location | `taskService.getNearbyTasks()` | `GET /tasks?type=micro&lat=&lng=&radius=` |
+| Swipe-accept task | `taskService.selfAssign()` | `POST /assignments/self` |
+| View task detail | `taskService.getTask()` | `GET /tasks/{id}` |
+| Complete micro-task | `taskService.completeTask()` | `PUT /tasks/{id}/status` |
+| Leaderboard | `volunteerService.getLeaderboard()` | `GET /users/leaderboard` |
+
+### `SurveyUploadPage.jsx` — `/survey`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| Upload survey image | `surveyService.upload()` | Firebase Storage → `POST /survey/upload` |
+| Trigger OCR+cluster | `surveyService.analyze()` | `POST /survey/analyze` |
+| View survey results | `surveyService.getSurvey()` | `GET /survey/{id}` |
+| List my surveys | `surveyService.listSurveys()` | `GET /survey?ngo_id=me` |
+| Delete survey | `surveyService.deleteSurvey()` | `DELETE /survey/{id}` |
+| Export results | `surveyService.exportCSV()` | `GET /survey/{id}/export` |
+
+### `PredictiveAnalytics.jsx` — `/analytics`
+| Action | Service Call | Backend Endpoint |
+|--------|-------------|-----------------|
+| Get forecast | `analyticsService.getForecast()` | `GET /analytics/predict?region=&resource=` |
+| Add resource history | `analyticsService.addHistory()` | `POST /analytics/resource-history` |
+| Get history data | `analyticsService.getHistory()` | `GET /analytics/resource-history` |
+| Trigger re-prediction | `analyticsService.runPrediction()` | `POST /analytics/predict/run` |
+| Dashboard stats | `analyticsService.getNGOStats()` | `GET /analytics/ngo` |
+
+---
+
+## ⚙️ Backend — Full API Endpoint Catalog
+
+### Auth Router (`/auth`)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/auth/register` | Create user in SQLite after Firebase signup |
+| GET | `/auth/me` | Get current user profile |
+
+### Users Router (`/users`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/users/me` | Get my full profile |
+| PUT | `/users/me` | Update full_name, bio, phone, city |
+| PUT | `/users/me/location` | Update lat/lng (also writes Firestore) |
+| PUT | `/users/me/availability` | Toggle is_available |
+| GET | `/users/me/stats` | Tasks completed, rating, impact points |
+| POST | `/users/me/skills` | Add skill + proficiency |
+| DELETE | `/users/me/skills/{skill_id}` | Remove skill |
+| POST | `/users/me/skills/{id}/certificate` | Upload cert URL |
+| GET | `/users/leaderboard` | Top volunteers by impact points |
+
+### Tasks Router (`/tasks`)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/tasks` | Create task (NGO only) |
+| GET | `/tasks` | List tasks with filters (role, status, type, skill, lat/lng/radius) |
+| GET | `/tasks/{id}` | Get single task + assignment info |
+| PUT | `/tasks/{id}` | Update task details (NGO only) |
+| PUT | `/tasks/{id}/status` | Update task status lifecycle |
+| DELETE | `/tasks/{id}` | Delete task (NGO/Admin only) |
+
+### Assignments Router (`/assignments`)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/assignments` | Manually assign volunteer to task |
+| POST | `/assignments/self` | Volunteer self-assigns (micro-task) |
+| GET | `/assignments` | List assignments (filtered by task or volunteer) |
+| PUT | `/assignments/{id}/accept` | Volunteer accepts assignment |
+| PUT | `/assignments/{id}/reject` | Volunteer rejects assignment |
+| PUT | `/assignments/{id}/complete` | Mark assignment complete |
+| PUT | `/assignments/{id}/rate` | NGO rates volunteer (1-5 + feedback) |
+
+### Matching Router (`/matching`)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/matching/suggest` | AI: rank available volunteers for task_id |
+| GET | `/matching/tasks-for-me` | AI: suggest tasks for current volunteer |
+
+### Crisis Router (`/crisis`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/crisis/events` | List active crisis events |
+| POST | `/crisis/events` | Manually report crisis |
+| PUT | `/crisis/events/{id}/resolve` | Mark crisis resolved |
+| GET | `/crisis/heatmap` | Weighted heatmap points array |
+| POST | `/crisis/detect` | Trigger AI NLP on news feed |
+
+### Survey Router (`/survey`)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/survey/upload` | Accept image URL, create survey record |
+| POST | `/survey/analyze` | Run OCR + KMeans on survey |
+| GET | `/survey` | List surveys (filtered by ngo) |
+| GET | `/survey/{id}` | Get single survey + clusters |
+| DELETE | `/survey/{id}` | Delete survey |
+| GET | `/survey/{id}/export` | Export clusters as CSV |
+
+### Analytics Router (`/analytics`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/analytics/ngo` | NGO dashboard stats |
+| GET | `/analytics/admin` | Platform-wide stats |
+| GET | `/analytics/volunteer` | Volunteer impact stats |
+| POST | `/analytics/resource-history` | Add resource data point |
+| GET | `/analytics/resource-history` | Get historical records |
+| POST | `/analytics/predict/run` | Trigger Prophet forecast |
+| GET | `/analytics/predict` | Get latest predictions |
+
+### Skills Router (`/skills`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/skills` | List all skills in registry |
+| POST | `/skills` | Create skill (Admin) |
+| PUT | `/skills/{id}` | Update skill (Admin) |
+| DELETE | `/skills/{id}` | Delete skill (Admin) |
+
+### Admin Router (`/admin`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/admin/users` | List all users with filters |
+| PUT | `/admin/users/{id}/role` | Change user role |
+| PUT | `/admin/users/{id}/deactivate` | Deactivate account |
+| DELETE | `/admin/users/{id}` | Delete user |
+| PUT | `/admin/skills/{user_skill_id}/verify` | Verify skill certificate |
+| GET | `/admin/tasks` | All tasks any status |
+
+### Notifications Router (`/notifications`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/notifications` | Get my notifications |
+| PUT | `/notifications/{id}/read` | Mark single read |
+| PUT | `/notifications/read-all` | Mark all read |
+| POST | `/notifications/send` | Admin: send FCM to user/topic |
+
+---
+
+## 🧠 AI/ML Layer (`ai/`)
+
+### `matching_engine.py`
+- Input: `task` dict (required_skill, lat, lng), `volunteers` list
+- Process: TF-IDF cosine similarity on skills + haversine distance + rating
+- Output: sorted list `[{volunteer_id, skill_score, distance_km, rating, total_score}]`
+
+### `crisis_nlp.py`
+- Input: text string (news headline/body)
+- Process: keyword-regex + optional HuggingFace zero-shot
+- Output: `{crisis_type, severity, confidence, keywords_found}`
+
+### `ocr_clustering.py`
+- Input: image URL (Firebase Storage)
+- Process: Google Vision API → raw text → TF-IDF → KMeans (k=5)
+- Output: `{water: float, healthcare: float, education: float, food: float, employment: float}`
+
+### `prediction_model.py`
+- Input: historical data list `[{ds: date, y: value}]`, periods=30
+- Process: Facebook Prophet fit + forecast
+- Output: `[{ds, yhat, yhat_lower, yhat_upper}]` × 30 days
+
+### `utils.py`
+- `haversine(lat1, lon1, lat2, lon2) → float km`
+- `clean_text(text) → str`
+- `score_volunteer(skill_score, distance, rating) → float`
+
+---
+
+## 🖥️ Frontend File Structure
+
+```
+frontend/src/
+├── main.jsx
+├── App.jsx                     (routes + PrivateRoute guard)
+├── theme.js
+├── firebase.js
+├── config.js
+│
+├── contexts/
+│   └── AuthContext.jsx
+│
+├── services/
+│   ├── api.js                  (axios instance + auth header interceptor)
+│   ├── authService.js
+│   ├── taskService.js
+│   ├── volunteerService.js
+│   ├── crisisService.js
+│   ├── surveyService.js
+│   ├── analyticsService.js
+│   ├── adminService.js
+│   └── notificationService.js
+│
+├── components/
+│   ├── Layout/
+│   │   ├── AppLayout.jsx
+│   │   ├── Sidebar.jsx
+│   │   ├── Topbar.jsx
+│   │   └── NotificationBell.jsx
+│   ├── CrisisMap.jsx           (Google Maps + Heatmap + Markers)
+│   ├── TaskCard.jsx            (swipe-to-accept)
+│   ├── VolunteerCard.jsx
+│   ├── SkillBadge.jsx
+│   ├── SkillVerificationChip.jsx
+│   ├── SurveyUploader.jsx
+│   ├── NeedsClusterChart.jsx   (recharts radar/bar)
+│   ├── PredictionChart.jsx     (recharts line + confidence band)
+│   ├── StatsWidget.jsx
+│   └── TaskStatusStepper.jsx   (Created→Assigned→InProgress→Completed)
+│
+└── pages/
+    ├── LoginPage.jsx
+    ├── RegisterPage.jsx
+    ├── ProfilePage.jsx
+    ├── VolunteerDashboard.jsx
+    ├── NGODashboard.jsx
+    ├── AdminPanel.jsx
+    ├── CrisisMapPage.jsx
+    ├── MicroTaskMarketplace.jsx
+    ├── SurveyUploadPage.jsx
+    ├── PredictiveAnalytics.jsx
+    └── TaskDetailPage.jsx
+```
+
+---
+
+## ⚙️ Backend File Structure
+
+```
+backend/
+├── main.py
+├── config.py
+├── database.py
+├── firebase_admin_init.py
+├── requirements.txt
+├── firebase-service-account.json    (gitignored)
+├── .env
+│
+├── models/
+│   ├── __init__.py
+│   ├── user.py
+│   ├── task.py
+│   ├── skill.py
+│   ├── assignment.py
+│   ├── crisis_event.py
+│   ├── survey.py
+│   ├── resource_history.py
+│   ├── prediction.py
+│   └── notification.py
+│
+├── schemas/
+│   ├── user.py
+│   ├── task.py
+│   ├── assignment.py
+│   ├── crisis.py
+│   ├── survey.py
+│   ├── analytics.py
+│   ├── skill.py
+│   └── notification.py
+│
+├── routers/
+│   ├── auth.py
+│   ├── users.py
+│   ├── tasks.py
+│   ├── assignments.py
+│   ├── matching.py
+│   ├── crisis.py
+│   ├── survey.py
+│   ├── analytics.py
+│   ├── skills.py
+│   ├── admin.py
+│   └── notifications.py
+│
+├── services/
+│   ├── matching_service.py
+│   ├── crisis_service.py
+│   ├── ocr_service.py
+│   ├── prediction_service.py
+│   ├── notification_service.py
+│   └── storage_service.py
+│
+├── middleware/
+│   └── auth.py
+│
+└── tests/
+    ├── test_auth.py
+    ├── test_tasks.py
+    ├── test_assignments.py
+    └── test_matching.py
+```
+
+---
+
+## 🧠 AI File Structure
+
+```
+ai/
+├── matching_engine.py
+├── crisis_nlp.py
+├── ocr_clustering.py
+├── prediction_model.py
+├── utils.py
+├── requirements.txt
+└── tests/
+    ├── test_matching.py
+    ├── test_crisis_nlp.py
+    └── test_clustering.py
+```
+
+---
+
+## 🔐 Authentication & Role Flow
+
+1. User registers via Firebase Auth (email/pass or Google)
+2. Frontend sends Firebase ID token → `POST /auth/register` with role
+3. Backend verifies token via `firebase-admin`, creates SQLite row + Firestore doc
+4. All subsequent requests pass `Authorization: Bearer <id_token>` header
+5. `middleware/auth.py` dependency verifies token on every protected route
+6. Role-based access: routes check `current_user.role` before processing
+
+---
+
+## 🔔 Notification Flow
+
+1. Frontend requests FCM permission on login → gets token
+2. Token saved to `PUT /users/me` (SQLite) + Firestore `users/{uid}.fcmToken`
+3. Backend events trigger `notification_service.send_push(user_id, title, body, type)`
+4. FCM sends push notification to device
+5. Firestore `notifications` collection updated for in-app bell display
+6. **Triggers**: task assigned, task status changed, crisis nearby, AI match suggested
+
+---
+
+## Verification Plan
+
+### Backend Tests
+```bash
+cd backend && pytest tests/ -v --tb=short
+```
+- `test_auth.py` — register, get me, invalid token rejection
+- `test_tasks.py` — CRUD lifecycle: create → assign → in_progress → complete
+- `test_assignments.py` — self-assign, accept, rate
+- `test_matching.py` — suggests top-3 volunteers ranked correctly
+
+### Frontend Smoke Test
+```bash
+cd frontend && npm run dev   # http://localhost:5173
+```
+Verify per role:
+- Volunteer: dashboard shows tasks, marketplace works, notifications load
+- NGO: create task → match → assign → rate cycle
+- Admin: manage users, verify skill
+
+### AI Layer Tests
+```bash
+cd ai && python -m pytest tests/ -v
+```
+- Matching: 3 volunteers input → correct top ranking output
+- NLP: "flood in city" → `{crisis_type: flood, severity: high}`
+- Clustering: OCR text → 5 cluster percentages sum to ~1.0
